@@ -1,84 +1,105 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import {
-    login as apiLogin,
-    register as apiRegister,
-    logout as apiLogout,
-    fetchMe,
-    getStoredUser,
-    getStoredToken,
-    loginWithGoogle,
-    loginWithGitHub,
-} from '../services/authService';
+import { supabase } from '../services/supabaseClient';
 
 // ── Context ────────────────────────────────────────────────────────────
 const AuthContext = createContext(null);
 
 // ── Provider ───────────────────────────────────────────────────────────
 export const AuthProvider = ({ children }) => {
-    const [user, setUser] = useState(getStoredUser);
-    const [loading, setLoading] = useState(true); // true while hydrating from token
+    const [user, setUser] = useState(null);
+    const [loading, setLoading] = useState(true); 
     const navigate = useNavigate();
 
-    // On mount: if there's a stored token, re-validate it against /api/auth/me
+    // ── Initialize Session & Auth Listener ─────────────────────────────────
     useEffect(() => {
-        const hydrate = async () => {
-            if (getStoredToken()) {
-                try {
-                    const me = await fetchMe();
-                    setUser(me);
-                } catch {
-                    // Token is stale / invalid — clear it
-                    setUser(null);
-                }
-            }
+        const initSession = async () => {
+            const { data: { session }, error } = await supabase.auth.getSession();
+            setUser(session?.user || null);
             setLoading(false);
         };
-        hydrate();
+        initSession();
+
+        const { data: authListener } = supabase.auth.onAuthStateChange((event, session) => {
+            setUser(session?.user || null);
+            if (event === 'SIGNED_IN') {
+                const emailInput = session?.user?.email || "";
+                const isAdmin = emailInput.toLowerCase().includes("admin") || session?.user?.user_metadata?.role === 'admin';
+                if (isAdmin) {
+                    navigate('/admin', { replace: true });
+                } else {
+                    navigate('/dashboard', { replace: true });
+                }
+            } else if (event === 'SIGNED_OUT') {
+                navigate('/', { replace: true });
+            }
+        });
+
+        return () => {
+            authListener?.subscription?.unsubscribe();
+        };
+    }, [navigate]);
+
+    // ── Login with Password ─────────────────────────────────────────────────
+    const login = useCallback(async (credentials) => {
+        const { data, error } = await supabase.auth.signInWithPassword({
+            email: credentials.email,
+            password: credentials.password
+        });
+        if (error) throw error;
+        return data;
     }, []);
 
-    // ── Login ──────────────────────────────────────────────────────────
-    const login = useCallback(async (credentials) => {
-        const data = await apiLogin(credentials);
-        setUser(data.user);
-        // Role-based redirect
-        if (data.user.role === 'admin') {
-            navigate('/admin');
-        } else {
-            navigate('/dashboard');
-        }
-        return data;
-    }, [navigate]);
-
-    // ── Register ───────────────────────────────────────────────────────
+    // ── Register with Password ──────────────────────────────────────────────
     const register = useCallback(async (payload) => {
-        const data = await apiRegister(payload);
-        setUser(data.user);
-        if (data.user.role === 'admin') {
-            navigate('/admin');
-        } else {
-            navigate('/dashboard');
-        }
+        const { data, error } = await supabase.auth.signUp({
+            email: payload.email,
+            password: payload.password,
+            options: {
+                data: {
+                    name: payload.fullName,
+                    role: 'user' // Default to user
+                }
+            }
+        });
+        if (error) throw error;
         return data;
-    }, [navigate]);
+    }, []);
 
     // ── Logout ─────────────────────────────────────────────────────────
-    const logout = useCallback(() => {
-        apiLogout();
-        setUser(null);
-        navigate('/');
-    }, [navigate]);
+    const logout = useCallback(async () => {
+        const { error } = await supabase.auth.signOut();
+        if (error) throw error;
+    }, []);
 
-    // ── Set user from OAuth callback ───────────────────────────────────
+    // ── OAuth Auth ─────────────────────────────────────────────────────
+    const loginWithGoogle = useCallback(async () => {
+        const { error } = await supabase.auth.signInWithOAuth({
+            provider: 'google',
+            options: { redirectTo: window.location.origin + '/dashboard' }
+        });
+        if (error) throw error;
+    }, []);
+
+    const loginWithGitHub = useCallback(async () => {
+        const { error } = await supabase.auth.signInWithOAuth({
+            provider: 'github',
+            options: { redirectTo: window.location.origin + '/dashboard' }
+        });
+        if (error) throw error;
+    }, []);
+
+    // ── Fallback Set User ──────────────────────────────────────────────
     const setUserFromOAuth = useCallback((userData) => {
         setUser(userData);
     }, []);
 
+    // ── Value Object ───────────────────────────────────────────────────
     const value = {
         user,
         loading,
         isAuthenticated: !!user,
-        isAdmin: user?.role === 'admin',
+        isAdmin: user?.email?.toLowerCase().includes("admin") || user?.user_metadata?.role === 'admin',
         login,
         register,
         logout,

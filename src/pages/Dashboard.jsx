@@ -1,10 +1,12 @@
 import React from 'react';
 import { MetricsBarChart } from '../components/Charts';
-import { Activity, AlertTriangle, Target, TrendingUp, FileText, CheckCircle2, Upload } from 'lucide-react';
+import { Activity, AlertTriangle, Target, TrendingUp, FileText, CheckCircle2, Upload, Settings } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
 
 const Dashboard = () => {
     const navigate = useNavigate();
+    const { isAdmin } = useAuth();
 
     // Custom Bar Chart Data for Dashboard
     const metricsData = {
@@ -29,11 +31,22 @@ const Dashboard = () => {
         <div className="p-8 max-w-[1400px] mx-auto space-y-8 animate-in fade-in duration-500 pt-10">
 
             {/* Header */}
-            <div>
-                <h1 className="text-[28px] font-bold text-gray-900 tracking-tight">Dashboard</h1>
-                <p className="text-[15px] text-gray-500 mt-1">
-                    Welcome back! Here's an overview of your UML analysis.
-                </p>
+            <div className="flex justify-between items-center">
+                <div>
+                    <h1 className="text-[28px] font-bold text-gray-900 tracking-tight">Dashboard</h1>
+                    <p className="text-[15px] text-gray-500 mt-1">
+                        Welcome back! Here's an overview of your UML analysis.
+                    </p>
+                </div>
+                {isAdmin && (
+                    <button 
+                        onClick={() => navigate('/admin')}
+                        className="flex items-center gap-2 bg-[#203D7A] text-white px-5 py-2.5 rounded-xl font-medium shadow-md hover:bg-[#1a2856] transition-colors"
+                    >
+                        <Settings size={18} />
+                        Admin Panel
+                    </button>
+                )}
             </div>
 
             {/* Top Value Cards */}
